@@ -26,6 +26,8 @@ from sqlalchemy import (
     create_engine, desc, func, insert, select, text, update,
 )
 
+from algorithm import STATIONS_BY_ID
+
 # ──────────────────────────────────────────
 # חיבור
 # ──────────────────────────────────────────
@@ -177,11 +179,23 @@ def count_searches():
 # ──────────────────────────────────────────
 # עומס בתחנות
 # ──────────────────────────────────────────
+# אחרי כמה דקות דיווח עומס מפסיק להיחשב — לפי סוג הטעינה בתחנה
+REPORT_TTL_FAST = 60    # תחנה עם טעינה מהירה (DC)
+REPORT_TTL_SLOW = 120   # תחנה איטית בלבד (AC) — הרכבים נשארים יותר זמן
+
+
+def _report_ttl(station_id):
+    s = STATIONS_BY_ID.get(station_id)
+    return timedelta(minutes=REPORT_TTL_FAST if s and s["fast"] > 0 else REPORT_TTL_SLOW)
+
+
 def get_occupancy():
-    """{station_id: count} — הדיווח האחרון לכל תחנה."""
+    """{station_id: count} — הדיווח האחרון לכל תחנה, רק אם הוא עדיין בתוקף."""
+    now = _now()
     with engine.connect() as conn:
-        rows = conn.execute(select(station_occupancy.c.station_id, station_occupancy.c.count)).all()
-    return {r.station_id: r.count for r in rows}
+        rows = conn.execute(select(station_occupancy)).all()
+    return {r.station_id: r.count for r in rows
+            if now - _aware(r.updated_at) < _report_ttl(r.station_id)}
 
 
 def report_occupancy(station_id, count):

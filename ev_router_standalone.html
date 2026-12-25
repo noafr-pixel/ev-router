@@ -405,8 +405,28 @@ function buildDemoDrivers(lat,lon){
 // ══════════════════════════════════════════
 // עומס — localStorage
 // ══════════════════════════════════════════
+// אחרי כמה דקות דיווח עומס מפסיק להיחשב — לפי סוג הטעינה בתחנה
+const REPORT_TTL_FAST=60;   // תחנה עם טעינה מהירה (DC)
+const REPORT_TTL_SLOW=120;  // תחנה איטית בלבד (AC)
+function reportTtlMs(id){
+  const s=STATIONS.find(x=>x.id===id);
+  return (s&&s.fast>0?REPORT_TTL_FAST:REPORT_TTL_SLOW)*60000;
+}
 function loadOccupancy(){
-  try{return JSON.parse(localStorage.getItem("ev_occ_il")||"{}");}catch{return{};}
+  try{
+    const occ=JSON.parse(localStorage.getItem("ev_occ_il")||"{}");
+    const ts=JSON.parse(localStorage.getItem("ev_occ_il_ts")||"{}");
+    const fresh={};
+    for(const id in occ) if(Date.now()-(ts[id]||0)<reportTtlMs(id)) fresh[id]=occ[id];
+    return fresh;
+  }catch{return{};}
+}
+function stampReport(id){
+  try{
+    const ts=JSON.parse(localStorage.getItem("ev_occ_il_ts")||"{}");
+    ts[id]=Date.now();
+    localStorage.setItem("ev_occ_il_ts",JSON.stringify(ts));
+  }catch{}
 }
 function saveOccupancy(occ){
   try{localStorage.setItem("ev_occ_il",JSON.stringify(occ));}catch{}
@@ -664,6 +684,7 @@ function submitReport(){
   if(!reportStation)return;
   OCCUPANCY[reportStation.id]=reportCount;
   saveOccupancy(OCCUPANCY);
+  stampReport(reportStation.id);
   document.getElementById("report-overlay").classList.remove("open");
   alert(`תודה! הדיווח על "${reportStation.name}" נשמר.\nחפשי שוב לראות את העדכון.`);
 }
